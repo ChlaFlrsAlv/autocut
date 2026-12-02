@@ -1,0 +1,7 @@
+{
+  "mode": "extract",
+  "cuts": [
+    { "start": "00:00:02.500", "end": "00:00:08.000", "label": "intro" },
+    { "start": "00:00:15.000", "end": "00:00:24.250", "label": "tema_principal" }
+  ]
+}

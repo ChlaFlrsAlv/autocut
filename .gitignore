@@ -1,0 +1,28 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Caché de herramientas y secretos
+.pytest_cache/
+.ruff_cache/
+.env
+.env.*
+
+# Archivos multimedia y datos locales
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.mp3
+*.wav
+data/input/*
+!data/input/.gitkeep
+data/output/*
+!data/output/.gitkeep
