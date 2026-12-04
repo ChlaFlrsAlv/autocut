@@ -13,6 +13,7 @@ from autocut.parser import (
     load_cuts_file,
     parse_cli_cuts,
 )
+from autocut.subtitles import SubtitleError, load_srt, sync_subtitles_for_export
 from autocut.video_info import VideoInspectionError, inspect_video
 
 app = typer.Typer(
@@ -83,6 +84,14 @@ def cut_video_cmd(
             help="Modo de exportación: 'extract' (clips) o 'remove' (ensamblaje).",
         ),
     ] = None,
+    srt: Annotated[
+        Path | None,
+        typer.Option(
+            "--srt",
+            "-s",
+            help="Archivo de subtítulos .srt opcional para sincronizar con los cortes.",
+        ),
+    ] = None,
     output_dir: Annotated[
         Path,
         typer.Option(
@@ -120,6 +129,8 @@ def cut_video_cmd(
 
     try:
         meta = inspect_video(video)
+        if srt is not None:
+            load_srt(srt)
         if file is not None:
             plan = load_cuts_file(
                 file,
@@ -132,7 +143,7 @@ def cut_video_cmd(
                 mode=parsed_mode or "extract",
                 max_duration=meta.duration,
             )
-    except (VideoInspectionError, TimestampParseError) as exc:
+    except (VideoInspectionError, TimestampParseError, SubtitleError) as exc:
         console.print(f"[bold red]Error de validación:[/bold red] {exc}")
         raise typer.Exit(code=1) from exc
 
@@ -165,11 +176,15 @@ def cut_video_cmd(
                 output_dir=output_dir,
                 fast=fast,
             )
-    except ExportError as exc:
+            synced_srts = (
+                sync_subtitles_for_export(srt, result) if srt is not None else []
+            )
+    except (ExportError, SubtitleError) as exc:
         console.print(f"[bold red]Error de exportación:[/bold red] {exc}")
         raise typer.Exit(code=1) from exc
 
-    files_list = "\n".join(f"• {path}" for path in result.output_files)
+    exported_items = [*result.output_files, *synced_srts]
+    files_list = "\n".join(f"• {path}" for path in exported_items)
     console.print(
         Panel(
             f"[bold green]Exportación completada[/bold green]\n{files_list}",

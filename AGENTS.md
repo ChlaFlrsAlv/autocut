@@ -13,6 +13,7 @@
   - Modo preciso (por defecto): recodificación (`libx264 -crf 18 -preset fast`, audio `aac`) para garantizar cortes precisos a nivel de fotograma (frame-accurate) sin depender de keyframes.
   - Modo rápido (`--fast`): copia directa de flujo (`-c copy`) advirtiendo posible imprecisión por keyframes.
 - `src/autocut/exporter.py`: separación entre exportación de clips individuales (`extract`) y concatenación de segmentos en un archivo continuo (`remove` / ensamblaje), manejando correctamente videos con y sin pista de audio.
+- `src/autocut/subtitles.py`: lectura, validación y recálculo automático de marcas de tiempo de archivos `.srt` según los intervalos conservados (`kept_segments`) en modos `extract` y `remove`.
 
 ## Reglas de Repositorio y Pruebas
 - Nunca versionar archivos multimedia reales (`*.mp4`, `*.mov`, `*.mkv`, `*.avi`, `*.mp3`, `*.wav`) ni el contenido dentro de `data/input/` o `data/output/` (conservar únicamente `.gitkeep`).

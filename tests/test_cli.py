@@ -70,3 +70,33 @@ def test_cli_cut_rejects_missing_or_conflicting_sources(
     res_none = runner.invoke(app, ["cut", str(sample_video_with_audio)])
     assert res_none.exit_code == 1
     assert "exactamente una fuente" in res_none.stdout
+
+
+def test_cli_cut_with_synchronized_srt(
+    sample_video_with_audio: Path, tmp_path: Path
+) -> None:
+    srt_in = tmp_path / "dialogos.srt"
+    srt_in.write_text(
+        "1\n00:00:01,200 --> 00:00:02,200\nPrimer diálogo\n\n"
+        "2\n00:00:03,500 --> 00:00:04,500\nSegundo diálogo\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "out_srt"
+    result = runner.invoke(
+        app,
+        [
+            "cut",
+            str(sample_video_with_audio),
+            "--cut",
+            "00:00:02.500-00:00:03.200",
+            "--mode",
+            "remove",
+            "--srt",
+            str(srt_in),
+            "--output",
+            str(out_dir),
+        ],
+    )
+    assert result.exit_code == 0
+    assert (out_dir / "sample_audio_edited.mp4").exists()
+    assert (out_dir / "sample_audio_edited.srt").exists()
