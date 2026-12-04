@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from pathlib import Path
 from typing import Annotated, cast
 
@@ -192,6 +194,34 @@ def cut_video_cmd(
             border_style="green",
         )
     )
+
+
+@app.command("ui")
+def launch_ui_cmd(
+    port: Annotated[
+        int,
+        typer.Option(
+            "--port",
+            "-p",
+            help="Puerto local para el servidor web de Streamlit.",
+        ),
+    ] = 8501,
+) -> None:
+    """Inicia la interfaz visual local de AutoCut en el navegador."""
+    ui_script = Path(__file__).with_name("ui.py")
+    console.print(
+        f"[bold cyan]Iniciando interfaz visual de AutoCut en http://localhost:{port}[/bold cyan]"
+    )
+    cmd = [
+        sys.executable,
+        "-m",
+        "streamlit",
+        "run",
+        str(ui_script),
+        "--server.port",
+        str(port),
+    ]
+    raise typer.Exit(code=subprocess.call(cmd))
 
 
 if __name__ == "__main__":
