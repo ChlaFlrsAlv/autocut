@@ -182,7 +182,7 @@ def render_app() -> None:
         edited_rows = st.data_editor(
             default_rows,
             num_rows="dynamic",
-            use_container_width=True,
+            width="stretch",
             column_config={
                 "start": st.column_config.TextColumn(
                     "Inicio (HH:MM:SS.ms o seg)", required=True
