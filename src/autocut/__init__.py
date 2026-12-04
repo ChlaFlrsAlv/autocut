@@ -1,2 +1,6 @@
+from autocut.cli import app
+
+
 def main() -> None:
-    print("Hello from autocut!")
+    """Punto de entrada principal de AutoCut."""
+    app()

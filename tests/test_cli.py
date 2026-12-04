@@ -1,0 +1,72 @@
+import json
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from autocut.cli import app
+
+runner = CliRunner()
+
+
+def test_cli_info_command(sample_video_with_audio: Path) -> None:
+    result = runner.invoke(app, ["info", str(sample_video_with_audio)])
+    assert result.exit_code == 0
+    assert "640x360" in result.stdout
+    assert "h264" in result.stdout
+
+
+def test_cli_cut_with_inline_timestamps(
+    sample_video_with_audio: Path, tmp_path: Path
+) -> None:
+    result = runner.invoke(
+        app,
+        [
+            "cut",
+            str(sample_video_with_audio),
+            "--cut",
+            "00:00:01.000-00:00:02.500=clip_prueba",
+            "--output",
+            str(tmp_path),
+        ],
+    )
+    assert result.exit_code == 0
+    assert "Exportación completada" in result.stdout
+    assert (tmp_path / "sample_audio_01_clip_prueba.mp4").exists()
+
+
+def test_cli_cut_with_json_file_remove_mode(
+    sample_video_with_audio: Path, tmp_path: Path
+) -> None:
+    cuts_json = tmp_path / "cuts.json"
+    cuts_json.write_text(
+        json.dumps(
+            {
+                "mode": "remove",
+                "cuts": [{"start": "00:00:01.000", "end": "00:00:02.000"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    out_dir = tmp_path / "out"
+    result = runner.invoke(
+        app,
+        [
+            "cut",
+            str(sample_video_with_audio),
+            "--file",
+            str(cuts_json),
+            "--output",
+            str(out_dir),
+        ],
+    )
+    assert result.exit_code == 0
+    assert (out_dir / "sample_audio_edited.mp4").exists()
+
+
+def test_cli_cut_rejects_missing_or_conflicting_sources(
+    sample_video_with_audio: Path,
+) -> None:
+    res_none = runner.invoke(app, ["cut", str(sample_video_with_audio)])
+    assert res_none.exit_code == 1
+    assert "exactamente una fuente" in res_none.stdout
