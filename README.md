@@ -1,5 +1,7 @@
 # AutoCut
 
+[![CI](https://github.com/ChlaFlrs/autocut/actions/workflows/ci.yml/badge.svg)](https://github.com/ChlaFlrs/autocut/actions/workflows/ci.yml)
+
 Automatizador modular de edición de video y sincronización de subtítulos `.srt` basado en timestamps, impulsado por Python 3.12, FFmpeg, Typer y Streamlit.
 
 ## Arquitectura
