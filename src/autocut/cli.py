@@ -8,6 +8,11 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from autocut.ai_analyzer import (
+    AIAnalysisError,
+    ViralMomentItem,
+    detect_viral_moments,
+)
 from autocut.exporter import ExportError, export_cuts
 from autocut.parser import (
     CutMode,
@@ -78,6 +83,31 @@ def cut_video_cmd(
             help="Archivo .json o .csv con los cortes programados.",
         ),
     ] = None,
+    auto_viral: Annotated[
+        bool,
+        typer.Option(
+            "--auto-viral",
+            help="Detecta automáticamente los mejores momentos virales usando Gemini.",
+        ),
+    ] = False,
+    max_clips: Annotated[
+        int,
+        typer.Option(
+            "--max-clips",
+            min=1,
+            max=10,
+            help="Número máximo de clips virales a detectar con --auto-viral.",
+        ),
+    ] = 3,
+    target_seconds: Annotated[
+        int,
+        typer.Option(
+            "--target-seconds",
+            min=5,
+            max=180,
+            help="Duración objetivo en segundos por clip con --auto-viral.",
+        ),
+    ] = 30,
     mode: Annotated[
         str | None,
         typer.Option(
@@ -110,11 +140,12 @@ def cut_video_cmd(
         ),
     ] = False,
 ) -> None:
-    """Recorta o elimina segmentos de un video según timestamps validados."""
-    if bool(cuts) == bool(file):
+    """Recorta o elimina segmentos de un video según timestamps validados o IA."""
+    sources_count = sum([bool(cuts), bool(file), auto_viral])
+    if sources_count != 1:
         console.print(
             "[bold red]Error:[/bold red] Indica exactamente una fuente de cortes: "
-            "[cyan]--cut[/cyan] o [cyan]--file[/cyan]."
+            "[cyan]--cut[/cyan], [cyan]--file[/cyan] o [cyan]--auto-viral[/cyan]."
         )
         raise typer.Exit(code=1)
 
@@ -129,11 +160,23 @@ def cut_video_cmd(
             raise typer.Exit(code=1)
         parsed_mode = cast(CutMode, normalized_mode)
 
+    viral_moments: list[ViralMomentItem] = []
     try:
         meta = inspect_video(video)
         if srt is not None:
             load_srt(srt)
-        if file is not None:
+        if auto_viral:
+            with console.status(
+                "[bold magenta]Analizando momentos virales con Gemini...[/bold magenta]"
+            ):
+                plan, viral_moments = detect_viral_moments(
+                    metadata=meta,
+                    max_clips=max_clips,
+                    target_seconds=target_seconds,
+                )
+            if parsed_mode is not None:
+                plan.mode = parsed_mode
+        elif file is not None:
             plan = load_cuts_file(
                 file,
                 mode_override=parsed_mode,
@@ -145,9 +188,24 @@ def cut_video_cmd(
                 mode=parsed_mode or "extract",
                 max_duration=meta.duration,
             )
-    except (VideoInspectionError, TimestampParseError, SubtitleError) as exc:
+    except (
+        VideoInspectionError,
+        TimestampParseError,
+        SubtitleError,
+        AIAnalysisError,
+    ) as exc:
         console.print(f"[bold red]Error de validación:[/bold red] {exc}")
         raise typer.Exit(code=1) from exc
+
+    if viral_moments:
+        ai_table = Table(
+            title="Ganchos virales detectados por IA", show_header=True
+        )
+        ai_table.add_column("Etiqueta", style="magenta")
+        ai_table.add_column("Justificación", style="white")
+        for item in viral_moments:
+            ai_table.add_row(item.label, item.reason)
+        console.print(ai_table)
 
     if fast:
         console.print(

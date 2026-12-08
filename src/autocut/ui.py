@@ -1,10 +1,17 @@
+import os
 import tempfile
 from pathlib import Path
 from typing import Any
 
 import streamlit as st
+from google import genai
 from pydantic import ValidationError
 
+from autocut.ai_analyzer import (
+    AIAnalysisError,
+    ViralMomentItem,
+    detect_viral_moments,
+)
 from autocut.exporter import ExportError, ExportResult, export_cuts
 from autocut.parser import (
     CutMode,
@@ -17,6 +24,23 @@ from autocut.subtitles import SubtitleError, load_srt, sync_subtitles_for_export
 from autocut.video_info import VideoInspectionError, VideoMetadata, inspect_video
 
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".avi"}
+
+
+def moments_to_editor_rows(
+    plan: CutPlan,
+    moments: list[ViralMomentItem],
+) -> tuple[list[dict[str, str]], list[str]]:
+    """Convierte un CutPlan detectado por IA en filas editables y razones legibles."""
+    rows = [
+        {
+            "start": f"{seg.start:.3f}",
+            "end": f"{seg.end:.3f}",
+            "label": seg.label or f"viral_{idx}",
+        }
+        for idx, seg in enumerate(plan.cuts, start=1)
+    ]
+    reasons = [f"**{item.label}**: {item.reason}" for item in moments]
+    return rows, reasons
 
 
 def build_plan_from_rows(
@@ -72,7 +96,7 @@ def render_app() -> None:
 
     st.title("🎬 AutoCut")
     st.caption(
-        "Automatizador de edición de video y sincronización de subtítulos SRT basado en timestamps."
+        "Automatizador de edición de video, detección viral con IA y sincronización de subtítulos SRT."
     )
 
     input_dir = Path("data/input")
@@ -159,11 +183,15 @@ def render_app() -> None:
         m4.metric("Audio", meta.audio_codec if meta.has_audio else "Sin audio")
 
     st.divider()
-    st.subheader("Definición de cortes (Timestamps)")
+    st.subheader("Definición de cortes (Timestamps o IA)")
 
     cuts_source = st.radio(
         "Cómo ingresar los cortes",
-        options=["Tabla interactiva", "Cargar archivo .json o .csv"],
+        options=[
+            "Tabla interactiva",
+            "Detectar momentos virales con IA",
+            "Cargar archivo .json o .csv",
+        ],
         horizontal=True,
     )
 
@@ -199,6 +227,67 @@ def render_app() -> None:
             )
         except TimestampParseError as exc:
             validation_error = str(exc)
+
+    elif cuts_source == "Detectar momentos virales con IA":
+        c_ai1, c_ai2, c_ai3 = st.columns([1, 1, 2])
+        max_clips = c_ai1.number_input(
+            "Máximo de clips", min_value=1, max_value=10, value=3
+        )
+        target_seconds = c_ai2.number_input(
+            "Duración objetivo (s)", min_value=5, max_value=120, value=30
+        )
+        env_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""
+        custom_key = c_ai3.text_input(
+            "GEMINI_API_KEY (opcional si ya está en entorno)",
+            type="password",
+            placeholder="Usa GEMINI_API_KEY del entorno si se deja vacío",
+        )
+
+        state_key = f"ai_rows_{meta.path}"
+        reasons_key = f"ai_reasons_{meta.path}"
+
+        if st.button("✨ Detectar momentos virales con Gemini", type="secondary"):
+            effective_key = custom_key.strip() or env_key
+            if not effective_key:
+                st.error(
+                    "Ingresa tu GEMINI_API_KEY o expórtala en tu terminal antes de analizar."
+                )
+            else:
+                try:
+                    with st.spinner("Generando proxy y analizando video con Gemini..."):
+                        ai_client = genai.Client(api_key=effective_key)
+                        ai_plan, ai_moments = detect_viral_moments(
+                            metadata=meta,
+                            max_clips=int(max_clips),
+                            target_seconds=int(target_seconds),
+                            client=ai_client,
+                        )
+                    rows, reasons = moments_to_editor_rows(ai_plan, ai_moments)
+                    st.session_state[state_key] = rows
+                    st.session_state[reasons_key] = reasons
+                except AIAnalysisError as exc:
+                    st.error(f"Error en análisis IA: {exc}")
+
+        if state_key in st.session_state:
+            for reason_md in st.session_state.get(reasons_key, []):
+                st.caption(f"🎯 {reason_md}")
+            edited_ai_rows = st.data_editor(
+                st.session_state[state_key],
+                num_rows="dynamic",
+                width="stretch",
+                key=f"editor_{state_key}",
+            )
+            try:
+                plan = build_plan_from_rows(
+                    list(edited_ai_rows), mode=mode, max_duration=meta.duration
+                )
+            except TimestampParseError as exc:
+                validation_error = str(exc)
+        else:
+            st.info(
+                "Pulsa **Detectar momentos virales con Gemini** para generar los rangos automáticamente."
+            )
+
     else:
         cuts_file = st.file_uploader(
             "Sube un archivo de cortes (.json o .csv)",

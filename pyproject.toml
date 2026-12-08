@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "google-genai>=3.8.0",
     "pydantic>=2.14.4",
     "rich>=15.0.0",
     "streamlit>=1.68.0",

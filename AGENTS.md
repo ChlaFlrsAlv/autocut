@@ -15,6 +15,7 @@
 - `src/autocut/exporter.py`: separación entre exportación de clips individuales (`extract`) y concatenación de segmentos en un archivo continuo (`remove` / ensamblaje), manejando correctamente videos con y sin pista de audio.
 - `src/autocut/subtitles.py`: lectura, validación y recálculo automático de marcas de tiempo de archivos `.srt` según los intervalos conservados (`kept_segments`) en modos `extract` y `remove`.
 - `src/autocut/ui.py`: interfaz visual local en Streamlit (`autocut ui`) para previsualizar videos, editar rangos en tabla o archivo, y descargar clips y subtítulos sincronizados.
+- `src/autocut/ai_analyzer.py`: detección automática de momentos virales con Gemini (`--auto-viral`) usando video proxy ligero y salida estructurada `CutPlan`.
 
 ## Reglas de Repositorio y Pruebas
 - Nunca versionar archivos multimedia reales (`*.mp4`, `*.mov`, `*.mkv`, `*.avi`, `*.mp3`, `*.wav`) ni el contenido dentro de `data/input/` o `data/output/` (conservar únicamente `.gitkeep`).

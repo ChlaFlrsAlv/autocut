@@ -13,6 +13,7 @@ Automatizador modular de edición de video y sincronización de subtítulos `.sr
 - `src/autocut/subtitles.py`: recálculo automático de marcas de tiempo de archivos `.srt` sincronizados con los cortes.
 - `src/autocut/cli.py`: interfaz de terminal con `Typer` y `Rich`.
 - `src/autocut/ui.py`: interfaz visual local en `Streamlit`.
+- `src/autocut/ai_analyzer.py`: detección automática de momentos virales con Gemini (`--auto-viral`) mediante video proxy ligero.
 
 ## Uso rápido
 

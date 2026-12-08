@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from autocut.cli import app
@@ -100,3 +101,45 @@ def test_cli_cut_with_synchronized_srt(
     assert result.exit_code == 0
     assert (out_dir / "sample_audio_edited.mp4").exists()
     assert (out_dir / "sample_audio_edited.srt").exists()
+
+
+def test_cli_cut_with_auto_viral(
+    sample_video_with_audio: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from autocut.ai_analyzer import ViralMomentItem
+    from autocut.parser import CutPlan, CutSegment
+
+    def _fake_detect(metadata, max_clips=3, target_seconds=30, model="", client=None):
+        plan = CutPlan(
+            mode="extract",
+            cuts=[CutSegment(start=1.0, end=3.0, label="gancho_ia")],
+        )
+        moments = [
+            ViralMomentItem(
+                start=1.0,
+                end=3.0,
+                label="gancho_ia",
+                reason="Momento de máxima retención",
+            )
+        ]
+        return plan, moments
+
+    monkeypatch.setattr("autocut.cli.detect_viral_moments", _fake_detect)
+
+    result = runner.invoke(
+        app,
+        [
+            "cut",
+            str(sample_video_with_audio),
+            "--auto-viral",
+            "--max-clips",
+            "1",
+            "--output",
+            str(tmp_path),
+        ],
+    )
+    assert result.exit_code == 0
+    assert "gancho_ia" in result.stdout
+    assert (tmp_path / "sample_audio_01_gancho_ia.mp4").exists()

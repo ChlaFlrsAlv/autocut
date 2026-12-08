@@ -41,3 +41,22 @@ def test_streamlit_ui_renders_cleanly() -> None:
     ui_path = Path(__file__).resolve().parents[1] / "src" / "autocut" / "ui.py"
     at = AppTest.from_file(ui_path).run()
     assert not at.exception
+
+
+def test_moments_to_editor_rows() -> None:
+    from autocut.ai_analyzer import ViralMomentItem
+    from autocut.parser import CutPlan, CutSegment
+    from autocut.ui import moments_to_editor_rows
+
+    plan = CutPlan(
+        mode="extract",
+        cuts=[CutSegment(start=1.5, end=4.25, label="hook_ia")],
+    )
+    moments = [
+        ViralMomentItem(
+            start=1.5, end=4.25, label="hook_ia", reason="Dato sorprendente"
+        )
+    ]
+    rows, reasons = moments_to_editor_rows(plan, moments)
+    assert rows == [{"start": "1.500", "end": "4.250", "label": "hook_ia"}]
+    assert "Dato sorprendente" in reasons[0]
