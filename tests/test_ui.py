@@ -3,8 +3,13 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from autocut.parser import TimestampParseError
-from autocut.ui import build_plan_from_rows
+from autocut.ai_analyzer import ViralMomentItem
+from autocut.parser import CutPlan, CutSegment, TimestampParseError
+from autocut.ui import (
+    build_plan_from_rows,
+    build_timeline_html,
+    moments_to_editor_rows,
+)
 
 
 def test_build_plan_from_rows_valid() -> None:
@@ -44,10 +49,6 @@ def test_streamlit_ui_renders_cleanly() -> None:
 
 
 def test_moments_to_editor_rows() -> None:
-    from autocut.ai_analyzer import ViralMomentItem
-    from autocut.parser import CutPlan, CutSegment
-    from autocut.ui import moments_to_editor_rows
-
     plan = CutPlan(
         mode="extract",
         cuts=[CutSegment(start=1.5, end=4.25, label="hook_ia")],
@@ -60,3 +61,24 @@ def test_moments_to_editor_rows() -> None:
     rows, reasons = moments_to_editor_rows(plan, moments)
     assert rows == [{"start": "1.500", "end": "4.250", "label": "hook_ia"}]
     assert "Dato sorprendente" in reasons[0]
+
+
+def test_build_timeline_html_modes() -> None:
+    empty_html = build_timeline_html(None, total_duration=10.0)
+    assert "Define intervalos válidos" in empty_html
+
+    extract_plan = CutPlan(
+        mode="extract",
+        cuts=[CutSegment(start=2.0, end=5.0, label="clip_a")],
+    )
+    extract_html = build_timeline_html(extract_plan, total_duration=10.0)
+    assert "timeline-seg-extract" in extract_html
+    assert "Salida: 3.00s" in extract_html
+
+    remove_plan = CutPlan(
+        mode="remove",
+        cuts=[CutSegment(start=2.0, end=5.0, label="silencio")],
+    )
+    remove_html = build_timeline_html(remove_plan, total_duration=10.0)
+    assert "timeline-seg-remove" in remove_html
+    assert "Salida final: 7.00s" in remove_html

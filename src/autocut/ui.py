@@ -1,3 +1,4 @@
+import html
 import os
 import tempfile
 from pathlib import Path
@@ -24,6 +25,171 @@ from autocut.subtitles import SubtitleError, load_srt, sync_subtitles_for_export
 from autocut.video_info import VideoInspectionError, VideoMetadata, inspect_video
 
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".avi"}
+
+STUDIO_CSS = """
+<style>
+    .block-container {
+        padding-top: 1.6rem;
+        padding-bottom: 2.5rem;
+        max-width: 1280px;
+    }
+    .autocut-hero {
+        background: linear-gradient(135deg, #111927 0%, #162235 60%, #0E2938 100%);
+        border: 1px solid rgba(0, 212, 255, 0.22);
+        border-radius: 14px;
+        padding: 1.2rem 1.5rem;
+        margin-bottom: 1.25rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+    }
+    .autocut-hero-title {
+        font-size: 1.65rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: #F8FAFC;
+        margin: 0;
+    }
+    .autocut-hero-sub {
+        font-size: 0.92rem;
+        color: #94A3B8;
+        margin: 0.2rem 0 0 0;
+    }
+    .autocut-badge {
+        background: rgba(0, 212, 255, 0.12);
+        color: #38BDF8;
+        border: 1px solid rgba(0, 212, 255, 0.35);
+        border-radius: 999px;
+        padding: 0.28rem 0.8rem;
+        font-family: monospace;
+        font-size: 0.78rem;
+        font-weight: 600;
+    }
+    .spec-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.75rem;
+        margin-top: 0.4rem;
+    }
+    .spec-card {
+        background: #131A26;
+        border: 1px solid rgba(148, 163, 184, 0.14);
+        border-radius: 10px;
+        padding: 0.85rem 1rem;
+    }
+    .spec-label {
+        font-size: 0.74rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #94A3B8;
+        margin-bottom: 0.25rem;
+    }
+    .spec-value {
+        font-family: monospace;
+        font-size: 1.15rem;
+        font-weight: 700;
+        color: #F1F5F9;
+    }
+    .timeline-box {
+        background: #131A26;
+        border: 1px solid rgba(148, 163, 184, 0.16);
+        border-radius: 12px;
+        padding: 0.9rem 1rem;
+        margin-top: 0.75rem;
+    }
+    .timeline-header {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.8rem;
+        color: #94A3B8;
+        margin-bottom: 0.5rem;
+        font-family: monospace;
+    }
+    .timeline-track {
+        position: relative;
+        height: 26px;
+        width: 100%;
+        background: #090D14;
+        border-radius: 7px;
+        overflow: hidden;
+        border: 1px solid rgba(148, 163, 184, 0.2);
+    }
+    .timeline-seg-extract {
+        position: absolute;
+        top: 2px;
+        bottom: 2px;
+        background: linear-gradient(90deg, #00B4D8, #00E5FF);
+        border-radius: 4px;
+        opacity: 0.92;
+    }
+    .timeline-seg-remove {
+        position: absolute;
+        top: 2px;
+        bottom: 2px;
+        background: repeating-linear-gradient(
+            45deg,
+            rgba(244, 63, 94, 0.82),
+            rgba(244, 63, 94, 0.82) 6px,
+            rgba(190, 18, 60, 0.82) 6px,
+            rgba(190, 18, 60, 0.82) 12px
+        );
+        border-radius: 4px;
+    }
+    .ai-hook-card {
+        background: rgba(0, 212, 255, 0.06);
+        border-left: 3px solid #00D4FF;
+        border-radius: 6px;
+        padding: 0.55rem 0.85rem;
+        margin-bottom: 0.45rem;
+        font-size: 0.88rem;
+        color: #E2E8F0;
+    }
+</style>
+"""
+
+
+def build_timeline_html(plan: CutPlan | None, total_duration: float) -> str:
+    """Genera una representación visual proporcional de los cortes sobre el video."""
+    if total_duration <= 0 or plan is None or not plan.cuts:
+        return (
+            '<div class="timeline-box">'
+            '<div class="timeline-header"><span>LÍNEA DE TIEMPO</span>'
+            "<span>Define intervalos válidos para previsualizar el corte</span></div>"
+            '<div class="timeline-track"></div></div>'
+        )
+
+    cut_seconds = sum(seg.end - seg.start for seg in plan.cuts)
+    if plan.mode == "extract":
+        summary = f"EXTRACT · {len(plan.cuts)} clip(s) · Salida: {cut_seconds:.2f}s"
+        css_class = "timeline-seg-extract"
+        track_bg = "#090D14"
+    else:
+        kept_seconds = max(0.0, total_duration - cut_seconds)
+        summary = f"REMOVE · -{cut_seconds:.2f}s · Salida final: {kept_seconds:.2f}s"
+        css_class = "timeline-seg-remove"
+        track_bg = "rgba(16, 185, 129, 0.25)"
+
+    blocks: list[str] = []
+    for idx, seg in enumerate(plan.cuts, start=1):
+        left_pct = max(0.0, min(100.0, (seg.start / total_duration) * 100.0))
+        width_pct = max(1.0, min(100.0 - left_pct, ((seg.end - seg.start) / total_duration) * 100.0))
+        safe_label = html.escape(seg.label or f"seg_{idx}")
+        tooltip = f"{safe_label}: {seg.start:.2f}s - {seg.end:.2f}s"
+        blocks.append(
+            f'<div class="{css_class}" title="{tooltip}" '
+            f'style="left:{left_pct:.2f}%;width:{width_pct:.2f}%;"></div>'
+        )
+
+    segments_html = "".join(blocks)
+    return (
+        f'<div class="timeline-box">'
+        f'<div class="timeline-header"><span>00:00.00</span>'
+        f"<span>{summary}</span><span>{total_duration:.2f}s</span></div>"
+        f'<div class="timeline-track" style="background:{track_bg};">{segments_html}</div>'
+        f"</div>"
+    )
 
 
 def moments_to_editor_rows(
@@ -89,14 +255,25 @@ def _list_local_videos(input_dir: Path) -> list[Path]:
 def render_app() -> None:
     """Renderiza la interfaz visual local de AutoCut."""
     st.set_page_config(
-        page_title="AutoCut — Editor por Timestamps",
+        page_title="AutoCut Studio — Editor por Timestamps e IA",
         page_icon="🎬",
         layout="wide",
     )
+    st.markdown(STUDIO_CSS, unsafe_allow_html=True)
 
-    st.title("🎬 AutoCut")
-    st.caption(
-        "Automatizador de edición de video, detección viral con IA y sincronización de subtítulos SRT."
+    st.markdown(
+        """
+        <div class="autocut-hero">
+            <div>
+                <p class="autocut-hero-title">🎬 AutoCut Studio</p>
+                <p class="autocut-hero-sub">
+                    Edición precisa con FFmpeg, detección de momentos virales con Gemini y sincronización SRT.
+                </p>
+            </div>
+            <span class="autocut-badge">FFMPEG ENGINE · GEMINI AI · SRT SYNC</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
     input_dir = Path("data/input")
@@ -105,7 +282,7 @@ def render_app() -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     with st.sidebar:
-        st.header("1. Video de entrada")
+        st.markdown("### 📁 1. Fuente multimedia")
         source_type = st.radio(
             "Origen del archivo",
             options=["Carpeta local (data/input)", "Subir video nuevo"],
@@ -133,16 +310,16 @@ def render_app() -> None:
                 st.info("No hay videos en data/input/. Sube uno para comenzar.")
 
         st.divider()
-        st.header("2. Subtítulos opcionales")
+        st.markdown("### 💬 2. Subtítulos (.srt)")
         uploaded_srt = st.file_uploader(
-            "Archivo .srt para sincronizar",
+            "Archivo .srt opcional",
             type=["srt"],
         )
 
         st.divider()
-        st.header("3. Opciones de motor")
+        st.markdown("### ⚙️ 3. Motor de exportación")
         mode: CutMode = st.selectbox(
-            "Modo de edición",
+            "Modo de corte",
             options=["extract", "remove"],
             format_func=lambda m: (
                 "extract — Extraer clips individuales"
@@ -168,25 +345,49 @@ def render_app() -> None:
         st.error(f"Error al inspeccionar el video: {exc}")
         return
 
-    col_video, col_meta = st.columns([3, 2])
+    col_video, col_meta = st.columns([3, 2], gap="large")
     with col_video:
-        st.subheader(f"Vista previa: {meta.path.name}")
+        st.markdown(f"#### Vista previa · `{meta.path.name}`")
         st.video(str(meta.path))
+        timeline_slot = st.empty()
 
     with col_meta:
-        st.subheader("Metadatos técnicos")
-        m1, m2 = st.columns(2)
-        m1.metric("Duración", f"{meta.duration:.2f} s")
-        m2.metric("FPS", f"{meta.fps} fps")
-        m3, m4 = st.columns(2)
-        m3.metric("Resolución", f"{meta.width}x{meta.height}")
-        m4.metric("Audio", meta.audio_codec if meta.has_audio else "Sin audio")
+        st.markdown("#### Especificaciones técnicas")
+        audio_label = html.escape(meta.audio_codec.upper() if meta.has_audio else "SIN AUDIO")
+        codec_label = html.escape(meta.video_codec.upper())
+        st.markdown(
+            f"""
+            <div class="spec-grid">
+                <div class="spec-card">
+                    <div class="spec-label">Duración total</div>
+                    <div class="spec-value">{meta.duration:.2f} s</div>
+                </div>
+                <div class="spec-card">
+                    <div class="spec-label">Cuadros / seg</div>
+                    <div class="spec-value">{meta.fps} fps</div>
+                </div>
+                <div class="spec-card">
+                    <div class="spec-label">Resolución</div>
+                    <div class="spec-value">{meta.width}×{meta.height}</div>
+                </div>
+                <div class="spec-card">
+                    <div class="spec-label">Códecs</div>
+                    <div class="spec-value">{codec_label} / {audio_label}</div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.caption(
+            f"Destino de exportación: `{output_dir}/` · "
+            f"Subtítulos SRT: `{'Activo' if uploaded_srt else 'No adjunto'}`"
+        )
 
     st.divider()
-    st.subheader("Definición de cortes (Timestamps o IA)")
+    st.markdown("#### ✂️ Definición de cortes (Manual, IA o Archivo)")
 
     cuts_source = st.radio(
-        "Cómo ingresar los cortes",
+        "Método de selección",
         options=[
             "Tabla interactiva",
             "Detectar momentos virales con IA",
@@ -254,7 +455,7 @@ def render_app() -> None:
                 )
             else:
                 try:
-                    with st.spinner("Generando proxy y analizando video con Gemini..."):
+                    with st.spinner("Generando proxy ligero y analizando con Gemini..."):
                         ai_client = genai.Client(api_key=effective_key)
                         ai_plan, ai_moments = detect_viral_moments(
                             metadata=meta,
@@ -270,7 +471,11 @@ def render_app() -> None:
 
         if state_key in st.session_state:
             for reason_md in st.session_state.get(reasons_key, []):
-                st.caption(f"🎯 {reason_md}")
+                clean_reason = html.escape(reason_md.replace("**", ""))
+                st.markdown(
+                    f'<div class="ai-hook-card">🎯 {clean_reason}</div>',
+                    unsafe_allow_html=True,
+                )
             edited_ai_rows = st.data_editor(
                 st.session_state[state_key],
                 num_rows="dynamic",
@@ -306,14 +511,20 @@ def render_app() -> None:
                 except TimestampParseError as exc:
                     validation_error = str(exc)
 
+    timeline_slot.markdown(
+        build_timeline_html(plan, total_duration=meta.duration),
+        unsafe_allow_html=True,
+    )
+
     if validation_error:
         st.warning(f"Validación de cortes: {validation_error}")
 
     can_run = plan is not None and validation_error is None
     if st.button("🚀 Ejecutar AutoCut", type="primary", disabled=not can_run):
-        assert plan is not None
+        if plan is None:
+            return
         try:
-            with st.spinner("Procesando video con FFmpeg..."):
+            with st.spinner("Renderizando video con FFmpeg..."):
                 result: ExportResult = export_cuts(
                     metadata=meta,
                     plan=plan,
@@ -329,7 +540,7 @@ def render_app() -> None:
                         synced_srts = sync_subtitles_for_export(tmp_srt, result)
 
             st.success(
-                f"Proceso completado. Archivos guardados en `{output_dir}/`."
+                f"Exportación completada. Archivos guardados en `{output_dir}/`."
             )
             for out_video in result.output_files:
                 st.markdown(f"**{out_video.name}**")
