@@ -28,8 +28,8 @@ class AIAnalysisError(Exception):
 class ViralMomentItem(BaseModel):
     """Segmento candidato detectado por el modelo multimodal."""
 
-    start: float = Field(ge=0.0, description="Segundo exacto de inicio del clip.")
-    end: float = Field(gt=0.0, description="Segundo exacto de fin del clip.")
+    start: float = Field(description="Segundo exacto de inicio del clip (>= 0).")
+    end: float = Field(description="Segundo exacto de fin del clip (> start).")
     label: str = Field(
         description="Etiqueta corta en snake_case sin espacios (ej. hook_inicial)."
     )
@@ -42,6 +42,25 @@ class ViralAnalysisResponse(BaseModel):
     """Respuesta estructurada devuelta por Gemini."""
 
     moments: list[ViralMomentItem] = Field(min_length=1)
+
+
+def resolve_gemini_api_key(env_file: Path | None = Path(".env")) -> str | None:
+    """Obtiene GEMINI_API_KEY desde variables de entorno o un archivo .env local."""
+    direct = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    if direct and direct.strip():
+        return direct.strip()
+
+    if env_file is not None and env_file.is_file():
+        for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, val = line.partition("=")
+            if key.strip() in {"GEMINI_API_KEY", "GOOGLE_API_KEY"}:
+                cleaned = val.strip().strip("'\"")
+                if cleaned:
+                    return cleaned
+    return None
 
 
 def create_analysis_proxy(input_path: Path, output_path: Path) -> Path:
@@ -73,7 +92,9 @@ def create_analysis_proxy(input_path: Path, output_path: Path) -> Path:
         subprocess.run(cmd, capture_output=True, text=True, check=True)
     except subprocess.CalledProcessError as exc:
         stderr = exc.stderr.strip() if exc.stderr else "Error generando proxy"
-        raise AIAnalysisError(f"No se pudo preparar el proxy de análisis: {stderr}") from exc
+        raise AIAnalysisError(
+            f"No se pudo preparar el proxy de análisis: {stderr}"
+        ) from exc
 
     return output_path
 
@@ -107,7 +128,9 @@ def normalize_ai_moments(
         plan = CutPlan(mode="extract", cuts=segments)
         return validate_cut_plan(plan, max_duration=max_duration)
     except (ValidationError, TimestampParseError) as exc:
-        raise AIAnalysisError(f"Los segmentos sugeridos no son válidos: {exc}") from exc
+        raise AIAnalysisError(
+            f"Los segmentos sugeridos no son válidos: {exc}"
+        ) from exc
 
 
 def detect_viral_moments(
@@ -116,15 +139,16 @@ def detect_viral_moments(
     target_seconds: int = 30,
     model: str = DEFAULT_GEMINI_MODEL,
     client: Any | None = None,
+    env_file: Path | None = Path(".env"),
 ) -> tuple[CutPlan, list[ViralMomentItem]]:
     """Analiza un video con Gemini y devuelve un CutPlan con los mejores ganchos."""
     active_client = client
     if active_client is None:
-        api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        api_key = resolve_gemini_api_key(env_file=env_file)
         if not api_key:
             raise AIAnalysisError(
-                "Falta GEMINI_API_KEY. Exporta tu llave en terminal "
-                "(export GEMINI_API_KEY='tu_llave') antes de usar --auto-viral."
+                "Falta GEMINI_API_KEY. Agrégala en .env o expórtala en terminal "
+                "antes de usar --auto-viral."
             )
         active_client = genai.Client(api_key=api_key)
 

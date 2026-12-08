@@ -1,5 +1,4 @@
 import html
-import os
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -12,6 +11,7 @@ from autocut.ai_analyzer import (
     AIAnalysisError,
     ViralMomentItem,
     detect_viral_moments,
+    resolve_gemini_api_key,
 )
 from autocut.exporter import ExportError, ExportResult, export_cuts
 from autocut.parser import (
@@ -437,7 +437,7 @@ def render_app() -> None:
         target_seconds = c_ai2.number_input(
             "Duración objetivo (s)", min_value=5, max_value=120, value=30
         )
-        env_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""
+        env_key = resolve_gemini_api_key() or ""
         custom_key = c_ai3.text_input(
             "GEMINI_API_KEY (opcional si ya está en entorno)",
             type="password",

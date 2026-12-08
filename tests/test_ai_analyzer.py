@@ -53,14 +53,14 @@ def test_create_analysis_proxy_preserves_duration(
 
 
 def test_detect_viral_moments_requires_api_key(
-    sample_video_with_audio: Path, monkeypatch: pytest.MonkeyPatch
+    sample_video_with_audio: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     meta = inspect_video(sample_video_with_audio)
 
     with pytest.raises(AIAnalysisError, match="Falta GEMINI_API_KEY"):
-        detect_viral_moments(meta)
+        detect_viral_moments(meta, env_file=tmp_path / "missing.env")
 
 
 def test_detect_viral_moments_normalizes_and_cleans_up(
