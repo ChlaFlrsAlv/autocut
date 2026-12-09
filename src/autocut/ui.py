@@ -1,5 +1,7 @@
 import html
+import io
 import tempfile
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -30,16 +32,16 @@ VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".avi"}
 STUDIO_CSS = """
 <style>
     .block-container {
-        padding-top: 1.6rem;
+        padding-top: 1.5rem;
         padding-bottom: 2.5rem;
-        max-width: 1280px;
+        max-width: 1320px;
     }
     .autocut-hero {
         background: linear-gradient(135deg, #111927 0%, #162235 60%, #0E2938 100%);
         border: 1px solid rgba(0, 212, 255, 0.22);
         border-radius: 14px;
-        padding: 1.2rem 1.5rem;
-        margin-bottom: 1.25rem;
+        padding: 1.15rem 1.45rem;
+        margin-bottom: 1.2rem;
         display: flex;
         justify-content: space-between;
         align-items: center;
@@ -47,14 +49,14 @@ STUDIO_CSS = """
         gap: 0.75rem;
     }
     .autocut-hero-title {
-        font-size: 1.65rem;
+        font-size: 1.6rem;
         font-weight: 700;
         letter-spacing: -0.02em;
         color: #F8FAFC;
         margin: 0;
     }
     .autocut-hero-sub {
-        font-size: 0.92rem;
+        font-size: 0.9rem;
         color: #94A3B8;
         margin: 0.2rem 0 0 0;
     }
@@ -71,26 +73,26 @@ STUDIO_CSS = """
     .spec-grid {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0.75rem;
-        margin-top: 0.4rem;
+        gap: 0.7rem;
+        margin-top: 0.35rem;
         margin-bottom: 0.75rem;
     }
     .spec-card {
         background: #131A26;
         border: 1px solid rgba(148, 163, 184, 0.14);
         border-radius: 10px;
-        padding: 0.85rem 1rem;
+        padding: 0.8rem 0.95rem;
     }
     .spec-label {
-        font-size: 0.74rem;
+        font-size: 0.72rem;
         text-transform: uppercase;
         letter-spacing: 0.06em;
         color: #94A3B8;
-        margin-bottom: 0.25rem;
+        margin-bottom: 0.22rem;
     }
     .spec-value {
         font-family: monospace;
-        font-size: 1.15rem;
+        font-size: 1.1rem;
         font-weight: 700;
         color: #F1F5F9;
     }
@@ -98,20 +100,20 @@ STUDIO_CSS = """
         background: #131A26;
         border: 1px solid rgba(148, 163, 184, 0.16);
         border-radius: 12px;
-        padding: 0.9rem 1rem;
+        padding: 0.85rem 1rem;
         margin-top: 0.75rem;
     }
     .timeline-header {
         display: flex;
         justify-content: space-between;
-        font-size: 0.8rem;
+        font-size: 0.78rem;
         color: #94A3B8;
-        margin-bottom: 0.5rem;
+        margin-bottom: 0.45rem;
         font-family: monospace;
     }
     .timeline-track {
         position: relative;
-        height: 26px;
+        height: 24px;
         width: 100%;
         background: #090D14;
         border-radius: 7px;
@@ -143,13 +145,36 @@ STUDIO_CSS = """
         background: rgba(0, 212, 255, 0.06);
         border-left: 3px solid #00D4FF;
         border-radius: 6px;
-        padding: 0.55rem 0.85rem;
-        margin-bottom: 0.45rem;
-        font-size: 0.88rem;
+        padding: 0.5rem 0.85rem;
+        margin-bottom: 0.4rem;
+        font-size: 0.87rem;
         color: #E2E8F0;
+    }
+    .reel-card-header {
+        background: #131A26;
+        border: 1px solid rgba(0, 212, 255, 0.22);
+        border-radius: 8px;
+        padding: 0.5rem 0.75rem;
+        margin-bottom: 0.45rem;
+        font-family: monospace;
+        font-size: 0.8rem;
+        color: #E2E8F0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
     }
 </style>
 """
+
+
+def build_reels_zip_bytes(video_files: list[Path]) -> bytes:
+    """Empaqueta todos los Reels exportados en un archivo ZIP en memoria."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for file_path in video_files:
+            if file_path.is_file():
+                zf.write(file_path, arcname=file_path.name)
+    return buffer.getvalue()
 
 
 def build_timeline_html(plan: CutPlan | None, total_duration: float) -> str:
@@ -249,6 +274,7 @@ def run_youtube_viral_reels_pipeline(
         plan=plan,
         output_dir=output_dir,
         vertical=True,
+        vertical_style="blur_pad",
     )
     return meta, plan, moments, result
 
@@ -296,26 +322,59 @@ def _list_local_videos(input_dir: Path) -> list[Path]:
     )
 
 
-def _render_exported_outputs(
+def _render_parallel_reels(
     result: ExportResult,
     output_dir: Path,
     synced_srts: list[Path] | None = None,
-    key_prefix: str = "dl",
 ) -> None:
-    """Muestra la vista previa y botones de descarga de los Reels verticales generados."""
-    st.success(
-        f"Reels verticales 9:16 listos. Guardados en `{output_dir}/`."
-    )
-    for idx, out_video in enumerate(result.output_files, start=1):
-        st.markdown(f"**{out_video.name}** (`1080×1920` · `9:16`)")
-        st.video(str(out_video))
-        st.download_button(
-            label=f"⬇️ Descargar Reel {out_video.name}",
-            data=out_video.read_bytes(),
-            file_name=out_video.name,
-            mime="video/mp4",
-            key=f"{key_prefix}_vid_{idx}_{out_video.name}",
+    """Muestra los Reels exportados en columnas paralelas con descarga individual y ZIP."""
+    st.divider()
+    header_col, zip_col = st.columns([3, 1], vertical_alignment="center")
+    with header_col:
+        st.markdown(
+            f"#### 📱 Reels verticales 9:16 generados ({len(result.output_files)})"
         )
+        st.caption(f"Guardados en `{output_dir}/` · Resolución `1080×1920`")
+
+    with zip_col:
+        if len(result.output_files) > 1:
+            st.download_button(
+                label="📦 Descargar todos (.zip)",
+                data=build_reels_zip_bytes(result.output_files),
+                file_name="autocut_reels_9_16.zip",
+                mime="application/zip",
+                key="dl_all_reels_zip",
+                width="stretch",
+            )
+
+    files = result.output_files
+    cols_per_row = min(3, max(1, len(files)))
+    for row_start in range(0, len(files), cols_per_row):
+        row_files = files[row_start : row_start + cols_per_row]
+        cols = st.columns(cols_per_row, gap="medium")
+        for offset, out_video in enumerate(row_files):
+            clip_idx = row_start + offset + 1
+            seg_info = (
+                f"{result.kept_segments[clip_idx - 1].end - result.kept_segments[clip_idx - 1].start:.1f}s"
+                if clip_idx - 1 < len(result.kept_segments)
+                else "9:16"
+            )
+            with cols[offset]:
+                st.markdown(
+                    f'<div class="reel-card-header">'
+                    f"<span>REEL #{clip_idx}</span><span>{seg_info} · 1080×1920</span>"
+                    f"</div>",
+                    unsafe_allow_html=True,
+                )
+                st.video(str(out_video))
+                st.download_button(
+                    label=f"⬇️ Descargar Reel #{clip_idx}",
+                    data=out_video.read_bytes(),
+                    file_name=out_video.name,
+                    mime="video/mp4",
+                    key=f"dl_reel_{clip_idx}_{out_video.name}",
+                    width="stretch",
+                )
 
     for idx, out_srt in enumerate(synced_srts or [], start=1):
         st.download_button(
@@ -323,7 +382,7 @@ def _render_exported_outputs(
             data=out_srt.read_bytes(),
             file_name=out_srt.name,
             mime="application/x-subrip",
-            key=f"{key_prefix}_srt_{idx}_{out_srt.name}",
+            key=f"dl_srt_{idx}_{out_srt.name}",
         )
 
 
@@ -342,7 +401,7 @@ def render_app() -> None:
             <div>
                 <p class="autocut-hero-title">🎬 AutoCut Studio</p>
                 <p class="autocut-hero-sub">
-                    Ingesta desde YouTube, detección de momentos virales con Gemini y exportación automática en 9:16.
+                    Un solo clic de YouTube a Reels verticales 9:16 con detección de momentos virales por IA.
                 </p>
             </div>
             <span class="autocut-badge">YOUTUBE MP4 · GEMINI AI · AUTO 9:16 REELS</span>
@@ -367,31 +426,23 @@ def render_app() -> None:
             ],
         )
 
+        st.divider()
+        st.markdown("### ✨ 2. Parámetros de Reels IA")
+        c_ai1, c_ai2 = st.columns(2)
+        ai_max_clips = int(
+            c_ai1.number_input("Clips IA", min_value=1, max_value=10, value=3)
+        )
+        ai_target_seconds = int(
+            c_ai2.number_input("Seg/clip", min_value=5, max_value=120, value=25)
+        )
+
         selected_video: Path | None = None
         if source_type == "URL de YouTube":
+            st.divider()
             yt_url = st.text_input(
                 "Enlace de YouTube",
                 placeholder="https://www.youtube.com/watch?v=...",
             )
-            c_yt1, c_yt2 = st.columns(2)
-            yt_max_clips = c_yt1.number_input(
-                "Clips IA", min_value=1, max_value=10, value=3, key="yt_clips"
-            )
-            yt_target_sec = c_yt2.number_input(
-                "Seg/clip", min_value=5, max_value=120, value=30, key="yt_sec"
-            )
-
-            if st.button("📥 Solo descargar MP4", width="stretch"):
-                try:
-                    with st.spinner("Descargando MP4 desde YouTube..."):
-                        dl_path, _ = download_youtube_video(
-                            url=yt_url, output_dir=input_dir
-                        )
-                    st.session_state["yt_selected_video"] = str(dl_path)
-                    st.success("MP4 descargado y listo.")
-                except DownloadError as exc:
-                    st.error(str(exc))
-
             if st.button(
                 "⚡ Descargar + Virales IA + Reels",
                 type="primary",
@@ -405,7 +456,7 @@ def render_app() -> None:
                 else:
                     try:
                         with st.spinner(
-                            "Descargando YouTube, analizando con Gemini y exportando Reels 9:16..."
+                            "Descargando YouTube, detectando virales con Gemini y creando Reels 9:16..."
                         ):
                             (
                                 auto_meta,
@@ -416,22 +467,20 @@ def render_app() -> None:
                                 url=yt_url,
                                 input_dir=input_dir,
                                 output_dir=output_dir,
-                                max_clips=int(yt_max_clips),
-                                target_seconds=int(yt_target_sec),
+                                max_clips=ai_max_clips,
+                                target_seconds=ai_target_seconds,
                                 api_key=effective_key,
                             )
                         rows, reasons = moments_to_editor_rows(
                             auto_plan, auto_moments
                         )
                         st.session_state["yt_selected_video"] = str(auto_meta.path)
-                        st.session_state["preferred_cuts_source"] = (
-                            "Detectar momentos virales con IA"
-                        )
                         st.session_state[f"ai_rows_{auto_meta.path}"] = rows
                         st.session_state[f"ai_reasons_{auto_meta.path}"] = reasons
-                        st.session_state[f"auto_result_{auto_meta.path}"] = (
+                        st.session_state[f"exported_result_{auto_meta.path}"] = (
                             auto_result
                         )
+                        st.session_state[f"exported_srts_{auto_meta.path}"] = []
                     except (
                         DownloadError,
                         VideoInspectionError,
@@ -462,17 +511,14 @@ def render_app() -> None:
                     format_func=lambda p: p.name,
                 )
             else:
-                st.info("No hay videos en data/input/. Sube uno o pega un link de YouTube.")
+                st.info("No hay videos en data/input/. Pega un link de YouTube arriba.")
 
         st.divider()
-        st.markdown("### 💬 2. Subtítulos (.srt)")
+        st.markdown("### ⚙️ 3. Opciones avanzadas")
         uploaded_srt = st.file_uploader(
-            "Archivo .srt opcional",
+            "Subtítulos .srt opcionales",
             type=["srt"],
         )
-
-        st.divider()
-        st.markdown("### ⚙️ 3. Motor de exportación")
         mode: CutMode = st.selectbox(
             "Modo de corte",
             options=["extract", "remove"],
@@ -490,7 +536,7 @@ def render_app() -> None:
 
     if selected_video is None:
         st.info(
-            "👈 Pega una URL de YouTube para generar Reels automáticamente, o elige un video local en el panel izquierdo."
+            "👈 Pega una URL de YouTube y pulsa **⚡ Descargar + Virales IA + Reels** para generar tus clips verticales automáticamente."
         )
         return
 
@@ -502,7 +548,7 @@ def render_app() -> None:
 
     col_video, col_meta = st.columns([3, 2], gap="large")
     with col_video:
-        st.markdown(f"#### Vista previa · `{meta.path.name}`")
+        st.markdown(f"#### Video base · `{meta.path.name}`")
         st.video(str(meta.path))
         timeline_slot = st.empty()
 
@@ -528,7 +574,7 @@ def render_app() -> None:
                     <div class="spec-value">{meta.width}×{meta.height}</div>
                 </div>
                 <div class="spec-card">
-                    <div class="spec-label">Salida Reels</div>
+                    <div class="spec-label">Formato salida</div>
                     <div class="spec-value">1080×1920 (9:16)</div>
                 </div>
             </div>
@@ -544,73 +590,58 @@ def render_app() -> None:
             width="stretch",
         )
         st.caption(
-            f"Códecs origen: `{codec_label} / {audio_label}` · "
-            f"Subtítulos SRT: `{'Activo' if uploaded_srt else 'No adjunto'}`"
+            f"Códecs: `{codec_label} / {audio_label}` · "
+            f"Configuración IA: `{ai_max_clips} clips × ~{ai_target_seconds}s`"
+        )
+
+    existing_result = st.session_state.get(f"exported_result_{meta.path}")
+    if isinstance(existing_result, ExportResult):
+        _render_parallel_reels(
+            result=existing_result,
+            output_dir=output_dir,
+            synced_srts=st.session_state.get(f"exported_srts_{meta.path}", []),
         )
 
     st.divider()
-    st.markdown("#### ✂️ Definición de cortes (IA Viral, Manual o Archivo)")
-
-    source_options = [
-        "Detectar momentos virales con IA",
-        "Tabla interactiva",
-        "Cargar archivo .json o .csv",
-    ]
-    default_source = st.session_state.get(
-        "preferred_cuts_source", "Detectar momentos virales con IA"
-    )
-    default_idx = (
-        source_options.index(default_source) if default_source in source_options else 0
-    )
+    st.markdown("#### ✂️ Ajuste fino de cortes (Opcional)")
 
     cuts_source = st.radio(
-        "Método de selección",
-        options=source_options,
-        index=default_idx,
+        "Fuente de intervalos",
+        options=[
+            "Momentos virales IA",
+            "Tabla manual",
+            "Archivo .json o .csv",
+        ],
         horizontal=True,
     )
 
     plan: CutPlan | None = None
     validation_error: str | None = None
 
-    if cuts_source == "Detectar momentos virales con IA":
-        c_ai1, c_ai2, c_ai3 = st.columns([1, 1, 2])
-        max_clips = c_ai1.number_input(
-            "Máximo de clips", min_value=1, max_value=10, value=3
-        )
-        target_seconds = c_ai2.number_input(
-            "Duración objetivo (s)", min_value=5, max_value=120, value=30
-        )
-        env_key = resolve_gemini_api_key() or ""
-        custom_key = c_ai3.text_input(
-            "GEMINI_API_KEY (opcional si ya está en .env)",
-            type="password",
-            placeholder="Usa GEMINI_API_KEY de .env si se deja vacío",
-        )
-
+    if cuts_source == "Momentos virales IA":
         state_key = f"ai_rows_{meta.path}"
         reasons_key = f"ai_reasons_{meta.path}"
 
-        if st.button("✨ Detectar momentos virales con Gemini", type="secondary"):
-            effective_key = custom_key.strip() or env_key
+        if st.button(
+            f"✨ Analizar con Gemini ({ai_max_clips} clips · ~{ai_target_seconds}s)",
+            type="secondary",
+        ):
+            effective_key = resolve_gemini_api_key()
             if not effective_key:
-                st.error(
-                    "Ingresa tu GEMINI_API_KEY o agrégala en tu archivo .env."
-                )
+                st.error("Falta GEMINI_API_KEY en tu archivo .env.")
             else:
                 try:
-                    with st.spinner("Generando proxy ligero y analizando con Gemini..."):
+                    with st.spinner("Analizando video con Gemini..."):
                         ai_client = genai.Client(api_key=effective_key)
                         ai_plan, ai_moments = detect_viral_moments(
                             metadata=meta,
-                            max_clips=int(max_clips),
-                            target_seconds=int(target_seconds),
+                            max_clips=ai_max_clips,
+                            target_seconds=ai_target_seconds,
                             client=ai_client,
                         )
                     rows, reasons = moments_to_editor_rows(ai_plan, ai_moments)
                     st.session_state[state_key] = rows
                     st.session_state[reasons_key] = reasons
-                    st.session_state.pop(f"auto_result_{meta.path}", None)
                 except AIAnalysisError as exc:
                     st.error(f"Error en análisis IA: {exc}")
 
@@ -635,10 +666,10 @@ def render_app() -> None:
                 validation_error = str(exc)
         else:
             st.info(
-                "Pulsa **Detectar momentos virales con Gemini** para generar los rangos automáticamente."
+                "Usa el botón **⚡ Descargar + Virales IA + Reels** en el panel izquierdo o pulsa **✨ Analizar con Gemini** arriba."
             )
 
-    elif cuts_source == "Tabla interactiva":
+    elif cuts_source == "Tabla manual":
         default_end = min(5.0, round(meta.duration, 3))
         default_rows = [
             {
@@ -695,9 +726,12 @@ def render_app() -> None:
         st.warning(f"Validación de cortes: {validation_error}")
 
     can_run = plan is not None and validation_error is None
-    if st.button(
-        "🚀 Exportar Reels 9:16 con AutoCut", type="primary", disabled=not can_run
-    ):
+    export_label = (
+        "🔄 Re-exportar Reels con los cambios de tabla"
+        if isinstance(existing_result, ExportResult)
+        else "🚀 Exportar Reels 9:16 con AutoCut"
+    )
+    if st.button(export_label, type="secondary", disabled=not can_run):
         if plan is None:
             return
         try:
@@ -708,6 +742,7 @@ def render_app() -> None:
                     output_dir=output_dir,
                     fast=fast_mode,
                     vertical=True,
+                    vertical_style="blur_pad",
                 )
                 synced_srts: list[Path] = []
                 if uploaded_srt is not None:
@@ -717,23 +752,11 @@ def render_app() -> None:
                         load_srt(tmp_srt)
                         synced_srts = sync_subtitles_for_export(tmp_srt, result)
 
-            st.session_state.pop(f"auto_result_{meta.path}", None)
-            _render_exported_outputs(
-                result=result,
-                output_dir=output_dir,
-                synced_srts=synced_srts,
-                key_prefix="manual_dl",
-            )
+            st.session_state[f"exported_result_{meta.path}"] = result
+            st.session_state[f"exported_srts_{meta.path}"] = synced_srts
+            st.rerun()
         except (ExportError, SubtitleError) as exc:
             st.error(f"Error durante la exportación: {exc}")
-
-    auto_saved_result = st.session_state.get(f"auto_result_{meta.path}")
-    if isinstance(auto_saved_result, ExportResult):
-        _render_exported_outputs(
-            result=auto_saved_result,
-            output_dir=output_dir,
-            key_prefix="auto_dl",
-        )
 
 
 if __name__ == "__main__":

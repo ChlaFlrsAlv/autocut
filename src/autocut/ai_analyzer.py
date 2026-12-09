@@ -153,13 +153,15 @@ def detect_viral_moments(
         active_client = genai.Client(api_key=api_key)
 
     prompt = (
-        f"Eres un editor experto en retención y videos cortos virales. "
-        f"Analiza este video de {metadata.duration:.2f} segundos y selecciona hasta "
-        f"{max_clips} momentos con mayor potencial viral (ganchos iniciales, datos "
-        f"sorprendentes, demostraciones visuales o cierres contundentes). "
-        f"Cada clip debe durar idealmente alrededor de {target_seconds} segundos "
-        f"(o menos si el video total es más corto), sin solaparse y respetando "
-        f"estrictamente el límite de 0 a {metadata.duration:.2f} segundos."
+        f"Eres un editor experto en retención y videos cortos virales (Reels/Shorts). "
+        f"Analiza este video de {metadata.duration:.2f} segundos y selecciona exactamente "
+        f"{max_clips} momentos distintos con mayor potencial viral (ganchos iniciales, "
+        f"datos sorprendentes, demostraciones visuales o cierres contundentes), "
+        f"distribuidos en distintas partes del video. "
+        f"REGLAS OBLIGATORIAS: 1) Ordena los momentos cronológicamente. "
+        f"2) Nunca solapes rangos: cada start debe ser estrictamente mayor o igual al end "
+        f"anterior (start_2 >= end_1). 3) Cada clip debe durar alrededor de "
+        f"{target_seconds} segundos y respetar el rango [0, {metadata.duration:.2f}]."
     )
 
     with tempfile.TemporaryDirectory(prefix="autocut_ai_") as tmp_dir:

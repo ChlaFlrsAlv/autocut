@@ -3,7 +3,12 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from autocut.engine import FFmpegExecutionError, concatenate_segments, cut_segment
+from autocut.engine import (
+    FFmpegExecutionError,
+    VerticalStyle,
+    concatenate_segments,
+    cut_segment,
+)
 from autocut.parser import CutMode, CutPlan, CutSegment
 from autocut.video_info import VideoMetadata
 
@@ -21,6 +26,7 @@ class ExportResult:
     kept_segments: list[CutSegment]
     fast_mode: bool
     vertical: bool = True
+    vertical_style: VerticalStyle = "blur_pad"
 
 
 def _sanitize_label(label: str) -> str:
@@ -55,6 +61,7 @@ def export_cuts(
     output_dir: Path = Path("data/output"),
     fast: bool = False,
     vertical: bool = True,
+    vertical_style: VerticalStyle = "blur_pad",
 ) -> ExportResult:
     """Ejecuta el plan de corte y genera los archivos finales en formato vertical."""
     out_dir = Path(output_dir)
@@ -77,6 +84,7 @@ def export_cuts(
                     has_audio=metadata.has_audio,
                     fast=fast,
                     vertical=vertical,
+                    vertical_style=vertical_style,
                 )
                 created_files.append(clip_path)
 
@@ -86,6 +94,7 @@ def export_cuts(
                 kept_segments=list(plan.cuts),
                 fast_mode=fast,
                 vertical=vertical,
+                vertical_style=vertical_style,
             )
 
         kept_segments = compute_kept_segments(plan.cuts, metadata.duration)
@@ -106,6 +115,7 @@ def export_cuts(
                     has_audio=metadata.has_audio,
                     fast=fast,
                     vertical=vertical,
+                    vertical_style=vertical_style,
                 )
                 part_paths.append(part_path)
 
@@ -118,6 +128,7 @@ def export_cuts(
             kept_segments=kept_segments,
             fast_mode=fast,
             vertical=vertical,
+            vertical_style=vertical_style,
         )
     except FFmpegExecutionError as exc:
         raise ExportError(str(exc)) from exc

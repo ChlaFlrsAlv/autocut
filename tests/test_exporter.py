@@ -103,3 +103,18 @@ def test_export_defaults_to_vertical_9_16_reels(
     clip_meta = inspect_video(result.output_files[0])
     assert clip_meta.width == 1080
     assert clip_meta.height == 1920
+
+
+def test_export_vertical_crop_style_option(
+    sample_video_with_audio: Path, tmp_path: Path
+) -> None:
+    meta = inspect_video(sample_video_with_audio)
+    plan = parse_cli_cuts(["00:00:00.500-00:00:02.000=crop_test"], mode="extract")
+
+    result = export_cuts(
+        meta, plan, output_dir=tmp_path, vertical=True, vertical_style="crop"
+    )
+    assert result.vertical_style == "crop"
+    clip_meta = inspect_video(result.output_files[0])
+    assert clip_meta.width == 1080
+    assert clip_meta.height == 1920

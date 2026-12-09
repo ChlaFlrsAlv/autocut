@@ -1,17 +1,36 @@
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Literal
 
 VERTICAL_WIDTH = 1080
 VERTICAL_HEIGHT = 1920
-VERTICAL_VIDEO_FILTER = (
+
+VerticalStyle = Literal["blur_pad", "crop"]
+
+VERTICAL_CROP_FILTER = (
     f"scale={VERTICAL_WIDTH}:{VERTICAL_HEIGHT}:force_original_aspect_ratio=increase,"
     f"crop={VERTICAL_WIDTH}:{VERTICAL_HEIGHT},setsar=1"
+)
+
+VERTICAL_BLUR_PAD_FILTER = (
+    "split=2[bg][fg];"
+    f"[bg]scale={VERTICAL_WIDTH}:{VERTICAL_HEIGHT}:force_original_aspect_ratio=increase,"
+    f"crop={VERTICAL_WIDTH}:{VERTICAL_HEIGHT},gblur=sigma=28,eq=brightness=-0.06[bg_blur];"
+    f"[fg]scale={VERTICAL_WIDTH}:{VERTICAL_HEIGHT}:force_original_aspect_ratio=decrease[fg_scaled];"
+    "[bg_blur][fg_scaled]overlay=(W-w)/2:(H-h)/2,setsar=1"
 )
 
 
 class FFmpegExecutionError(Exception):
     """Error lanzado cuando FFmpeg falla durante el corte o concatenación."""
+
+
+def _resolve_vertical_filter(style: VerticalStyle) -> str:
+    """Devuelve el filtro FFmpeg correspondiente al estilo vertical elegido."""
+    if style == "crop":
+        return VERTICAL_CROP_FILTER
+    return VERTICAL_BLUR_PAD_FILTER
 
 
 def cut_segment(
@@ -22,6 +41,7 @@ def cut_segment(
     has_audio: bool,
     fast: bool = False,
     vertical: bool = True,
+    vertical_style: VerticalStyle = "blur_pad",
 ) -> Path:
     """Extrae un segmento de video y lo reencuadra en vertical 9:16 por defecto."""
     duration = round(end - start, 6)
@@ -68,7 +88,7 @@ def cut_segment(
             ]
         )
         if vertical:
-            cmd.extend(["-vf", VERTICAL_VIDEO_FILTER])
+            cmd.extend(["-vf", _resolve_vertical_filter(vertical_style)])
 
         cmd.extend(
             [

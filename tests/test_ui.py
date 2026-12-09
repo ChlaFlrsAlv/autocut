@@ -136,3 +136,20 @@ def test_run_youtube_viral_reels_pipeline(
     assert result.vertical is True
     assert len(result.output_files) == 1
     assert result.output_files[0].exists()
+
+
+def test_build_reels_zip_bytes(tmp_path: Path) -> None:
+    import zipfile
+    from io import BytesIO
+
+    from autocut.ui import build_reels_zip_bytes
+
+    f1 = tmp_path / "reel_01.mp4"
+    f2 = tmp_path / "reel_02.mp4"
+    f1.write_bytes(b"video_one")
+    f2.write_bytes(b"video_two")
+
+    zip_data = build_reels_zip_bytes([f1, f2])
+    with zipfile.ZipFile(BytesIO(zip_data), "r") as zf:
+        assert sorted(zf.namelist()) == ["reel_01.mp4", "reel_02.mp4"]
+        assert zf.read("reel_01.mp4") == b"video_one"
