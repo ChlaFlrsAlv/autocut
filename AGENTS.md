@@ -16,6 +16,7 @@
 - `src/autocut/subtitles.py`: lectura, validación y recálculo automático de marcas de tiempo de archivos `.srt` según los intervalos conservados (`kept_segments`) en modos `extract` y `remove`.
 - `src/autocut/ui.py`: interfaz visual local en Streamlit (`autocut ui`) para previsualizar videos, editar rangos en tabla o archivo, y descargar clips y subtítulos sincronizados.
 - `src/autocut/ai_analyzer.py`: detección automática de momentos virales con Gemini (`--auto-viral`) usando video proxy ligero y salida estructurada `CutPlan`.
+- `src/autocut/downloader.py`: descarga de videos desde URLs de YouTube en formato `.mp4` compatible con navegador mediante `yt-dlp`.
 
 ## Reglas de Repositorio y Pruebas
 - Nunca versionar archivos multimedia reales (`*.mp4`, `*.mov`, `*.mkv`, `*.avi`, `*.mp3`, `*.wav`) ni el contenido dentro de `data/input/` o `data/output/` (conservar únicamente `.gitkeep`).
