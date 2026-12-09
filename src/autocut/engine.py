@@ -1,9 +1,17 @@
 import subprocess
+import tempfile
 from pathlib import Path
+
+VERTICAL_WIDTH = 1080
+VERTICAL_HEIGHT = 1920
+VERTICAL_VIDEO_FILTER = (
+    f"scale={VERTICAL_WIDTH}:{VERTICAL_HEIGHT}:force_original_aspect_ratio=increase,"
+    f"crop={VERTICAL_WIDTH}:{VERTICAL_HEIGHT},setsar=1"
+)
 
 
 class FFmpegExecutionError(Exception):
-    """Error lanzado cuando FFmpeg falla al procesar un segmento de video."""
+    """Error lanzado cuando FFmpeg falla durante el corte o concatenación."""
 
 
 def cut_segment(
@@ -13,14 +21,15 @@ def cut_segment(
     end: float,
     has_audio: bool,
     fast: bool = False,
+    vertical: bool = True,
 ) -> Path:
-    """Recorta un intervalo [start, end] de un video usando modo preciso o rápido."""
-    if end <= start:
+    """Extrae un segmento de video y lo reencuadra en vertical 9:16 por defecto."""
+    duration = round(end - start, 6)
+    if duration <= 0:
         raise FFmpegExecutionError(
-            f"Intervalo inválido para corte: inicio={start}s, fin={end}s."
+            f"Duración inválida ({duration}s) para el segmento {start}-{end}."
         )
 
-    duration = round(end - start, 6)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     cmd: list[str] = [
@@ -29,42 +38,106 @@ def cut_segment(
         "-hide_banner",
         "-loglevel",
         "error",
-        "-ss",
-        f"{start:.6f}",
-        "-i",
-        str(input_path),
-        "-t",
-        f"{duration:.6f}",
     ]
 
-    if fast:
-        cmd.extend(["-c", "copy"])
+    if fast and not vertical:
+        cmd.extend(
+            [
+                "-ss",
+                f"{start:.6f}",
+                "-i",
+                str(input_path),
+                "-t",
+                f"{duration:.6f}",
+                "-c",
+                "copy",
+                "-avoid_negative_ts",
+                "make_zero",
+            ]
+        )
     else:
+        preset = "ultrafast" if fast else "medium"
+        cmd.extend(
+            [
+                "-ss",
+                f"{start:.6f}",
+                "-i",
+                str(input_path),
+                "-t",
+                f"{duration:.6f}",
+            ]
+        )
+        if vertical:
+            cmd.extend(["-vf", VERTICAL_VIDEO_FILTER])
+
         cmd.extend(
             [
                 "-c:v",
                 "libx264",
-                "-crf",
-                "18",
                 "-preset",
-                "fast",
+                preset,
+                "-crf",
+                "23",
                 "-pix_fmt",
                 "yuv420p",
             ]
         )
         if has_audio:
-            cmd.extend(["-c:a", "aac", "-b:a", "192k"])
+            cmd.extend(["-c:a", "aac", "-b:a", "128k"])
         else:
-            cmd.extend(["-an"])
+            cmd.append("-an")
 
     cmd.append(str(output_path))
 
     try:
         subprocess.run(cmd, capture_output=True, text=True, check=True)
-    except FileNotFoundError as exc:
-        raise FFmpegExecutionError("ffmpeg no está disponible en el sistema.") from exc
     except subprocess.CalledProcessError as exc:
-        stderr = exc.stderr.strip() if exc.stderr else "Error desconocido en FFmpeg"
-        raise FFmpegExecutionError(f"Fallo al recortar segmento: {stderr}") from exc
+        stderr = exc.stderr.strip() if exc.stderr else "Error desconocido de FFmpeg"
+        raise FFmpegExecutionError(f"Fallo al recortar el segmento: {stderr}") from exc
+
+    return output_path
+
+
+def concatenate_segments(segment_paths: list[Path], output_path: Path) -> Path:
+    """Une múltiples segmentos con códecs homogéneos mediante el demuxer concat."""
+    if not segment_paths:
+        raise FFmpegExecutionError("No se proporcionaron segmentos para concatenar.")
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.NamedTemporaryFile(
+        mode="w", suffix=".txt", delete=False, encoding="utf-8"
+    ) as list_file:
+        list_path = Path(list_file.name)
+        for seg_path in segment_paths:
+            escaped = str(seg_path.resolve()).replace("'", "'\\''")
+            list_file.write(f"file '{escaped}'\n")
+
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        str(list_path),
+        "-c",
+        "copy",
+        str(output_path),
+    ]
+
+    try:
+        subprocess.run(cmd, capture_output=True, text=True, check=True)
+    except subprocess.CalledProcessError as exc:
+        stderr = exc.stderr.strip() if exc.stderr else "Error desconocido de FFmpeg"
+        raise FFmpegExecutionError(
+            f"Fallo al concatenar los segmentos: {stderr}"
+        ) from exc
+    finally:
+        list_path.unlink(missing_ok=True)
 
     return output_path

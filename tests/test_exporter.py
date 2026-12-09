@@ -90,3 +90,16 @@ def test_engine_raises_on_corrupted_input(tmp_path: Path) -> None:
             end=1.0,
             has_audio=False,
         )
+
+
+def test_export_defaults_to_vertical_9_16_reels(
+    sample_video_with_audio: Path, tmp_path: Path
+) -> None:
+    meta = inspect_video(sample_video_with_audio)
+    plan = parse_cli_cuts(["00:00:00.500-00:00:02.500=reel_test"], mode="extract")
+
+    result = export_cuts(meta, plan, output_dir=tmp_path)
+    assert result.vertical is True
+    clip_meta = inspect_video(result.output_files[0])
+    assert clip_meta.width == 1080
+    assert clip_meta.height == 1920

@@ -9,7 +9,7 @@
 ## Arquitectura Modular
 - `src/autocut/video_info.py`: inspección de metadatos exclusivamente vía `ffprobe -v quiet -print_format json -show_format -show_streams`. Debe detectar duración exacta, FPS, resolución, códecs y presencia de pista de audio.
 - `src/autocut/parser.py`: normalización de timestamps (`HH:MM:SS.ms` o segundos) desde CLI, JSON y CSV. Debe rechazar tiempos negativos, iguales (`inicio >= fin`), duplicados, desordenados, solapados entre sí o mayores a la duración real del video.
-- `src/autocut/engine.py`: ejecución de cortes individuales con `subprocess.run(..., check=True)`.
+- `src/autocut/engine.py`: ejecución de comandos `ffmpeg` para extracción precisa, reencuadre vertical automático `9:16` (`1080x1920`) y concatenación de segmentos.
   - Modo preciso (por defecto): recodificación (`libx264 -crf 18 -preset fast`, audio `aac`) para garantizar cortes precisos a nivel de fotograma (frame-accurate) sin depender de keyframes.
   - Modo rápido (`--fast`): copia directa de flujo (`-c copy`) advirtiendo posible imprecisión por keyframes.
 - `src/autocut/exporter.py`: separación entre exportación de clips individuales (`extract`) y concatenación de segmentos en un archivo continuo (`remove` / ensamblaje), manejando correctamente videos con y sin pista de audio.
