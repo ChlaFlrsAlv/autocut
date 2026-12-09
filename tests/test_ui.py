@@ -9,6 +9,7 @@ from autocut.ui import (
     build_plan_from_rows,
     build_timeline_html,
     moments_to_editor_rows,
+    run_youtube_viral_reels_pipeline,
 )
 
 
@@ -48,19 +49,31 @@ def test_streamlit_ui_renders_cleanly() -> None:
     assert not at.exception
 
 
-def test_moments_to_editor_rows() -> None:
+def test_moments_to_editor_rows_stays_synced_with_pruned_plan() -> None:
     plan = CutPlan(
         mode="extract",
-        cuts=[CutSegment(start=1.5, end=4.25, label="hook_ia")],
+        cuts=[
+            CutSegment(start=0.0, end=2.0, label="hook_ia"),
+            CutSegment(start=3.0, end=4.5, label="cierre_ia"),
+        ],
     )
     moments = [
         ViralMomentItem(
-            start=1.5, end=4.25, label="hook_ia", reason="Dato sorprendente"
-        )
+            start=0.0, end=2.0, label="hook ia", reason="Dato sorprendente"
+        ),
+        ViralMomentItem(
+            start=1.8, end=2.1, label="descartado", reason="Solapado y corto"
+        ),
+        ViralMomentItem(
+            start=3.0, end=4.5, label="cierre ia", reason="Conclusión fuerte"
+        ),
     ]
     rows, reasons = moments_to_editor_rows(plan, moments)
-    assert rows == [{"start": "1.500", "end": "4.250", "label": "hook_ia"}]
+    assert len(rows) == 2
+    assert len(reasons) == 2
+    assert rows[0]["label"] == "hook_ia"
     assert "Dato sorprendente" in reasons[0]
+    assert "Conclusión fuerte" in reasons[1]
 
 
 def test_build_timeline_html_modes() -> None:
@@ -82,3 +95,44 @@ def test_build_timeline_html_modes() -> None:
     remove_html = build_timeline_html(remove_plan, total_duration=10.0)
     assert "timeline-seg-remove" in remove_html
     assert "Salida final: 7.00s" in remove_html
+
+
+def test_run_youtube_viral_reels_pipeline(
+    sample_video_with_audio: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    in_dir = tmp_path / "input"
+    out_dir = tmp_path / "output"
+
+    def _fake_download(url: str, output_dir: Path, force_download: bool = False):
+        return sample_video_with_audio, "Video Demo YouTube"
+
+    def _fake_detect(metadata, max_clips=3, target_seconds=30, model="", client=None):
+        plan = CutPlan(
+            mode="extract",
+            cuts=[CutSegment(start=0.5, end=2.5, label="yt_hook")],
+        )
+        moments = [
+            ViralMomentItem(
+                start=0.5, end=2.5, label="yt_hook", reason="Gancho inicial"
+            )
+        ]
+        return plan, moments
+
+    monkeypatch.setattr("autocut.ui.download_youtube_video", _fake_download)
+    monkeypatch.setattr("autocut.ui.detect_viral_moments", _fake_detect)
+
+    meta, plan, moments, result = run_youtube_viral_reels_pipeline(
+        url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        input_dir=in_dir,
+        output_dir=out_dir,
+        max_clips=1,
+        target_seconds=15,
+    )
+    assert meta.path == sample_video_with_audio
+    assert len(plan.cuts) == 1
+    assert len(moments) == 1
+    assert result.vertical is True
+    assert len(result.output_files) == 1
+    assert result.output_files[0].exists()
